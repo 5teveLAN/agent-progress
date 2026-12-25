@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 進度看板 · Cline + opencode</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --panel2: #1c232d;
+    --border: #2a323d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --dim: #6b7480;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 6px; }
+
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(14,17,22,.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .02em; }
+  header h1 .sub { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 2px 10px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--border); background: var(--panel);
+    white-space: nowrap;
+  }
+  .pill .num { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .updated { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .btn {
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    padding: 4px 12px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  }
+  .btn:hover { background: var(--panel2); }
+  .btn.on { border-color: var(--accent); color: var(--accent); }
+
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 10px 20px 0; }
+  .vtog { display: inline-flex; }
+  .vtog .btn:first-child { border-radius: 6px 0 0 6px; }
+  .vtog .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+  .vsep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+
+  main { padding: 14px 20px 60px; display: block; }
+
+  .section-title {
+    display: flex; align-items: center; gap: 8px; margin: 6px 0 10px;
+    font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em;
+  }
+  .section-title .line { flex: 1; height: 1px; background: var(--border); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 7px;
+    transition: border-color .12s ease, background .12s ease;
+    min-width: 0;
+  }
+  .card:hover { border-color: #3d4a5c; background: var(--panel2); }
+  .card.running { border-color: rgba(63,185,80,.55); }
+  .card .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .srcline { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 1px 7px; border-radius: 4px; flex: none; }
+  .srcline.cline { background: rgba(88,166,255,.15); color: var(--accent); }
+  .srcline.opencode { background: rgba(188,140,255,.15); color: var(--purple); }
+  .card .title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .age { margin-left: auto; color: var(--dim); font-size: 11.5px; font-variant-numeric: tabular-nums; flex: none; }
+
+  .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; flex: none; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+  .status.running { color: var(--green); }
+  .status.running .dot { background: var(--green); box-shadow: 0 0 0 0 rgba(63,185,80,.6); animation: pulse 1.6s infinite; }
+  .status.done, .status.idle { color: var(--muted); }
+  .status.done .dot, .status.idle .dot { background: #3d4652; }
+  .status.failed { color: var(--red); }
+  .status.failed .dot { background: var(--red); }
+  .status.cancelled { color: var(--yellow); }
+  .status.cancelled .dot { background: var(--yellow); }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(63,185,80,.55); }
+    70% { box-shadow: 0 0 0 6px rgba(63,185,80,0); }
+    100% { box-shadow: 0 0 0 0 rgba(63,185,80,0); }
+  }
+  .card .meta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--dim); font-size: 11.5px; }
+  .card .meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .outline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  .outline li { position: relative; padding-left: 13px; color: #b9c4d0; font-size: 12.5px; line-height: 1.42; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .outline li::before { content: '•'; position: absolute; left: 2px; top: 0; color: var(--accent); font-weight: 700; }
+  .outline.empty { color: var(--dim); font-style: italic; font-size: 12.5px; }
+  .card .foot { display: flex; gap: 10px; flex-wrap: wrap; color: var(--dim); font-size: 11px; border-top: 1px dashed #232c36; padding-top: 6px; }
+  .card .rlabel { font-size: 11px; font-weight: 700; color: var(--dim); letter-spacing: .04em; }
+  .prompt { color: #dbe4ee; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+  .progress { color: var(--accent); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .progress::before { content: '▸ '; color: var(--green); }
+  .drawer .dsec .progress { font-size: 13.5px; }
+  .msg.hidden-tools-only { display: none; }
+  .card .summary { color: #b9c4d0; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .subs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .subchip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted);
+    border: 1px solid #232c36; background: #0f141b; border-radius: 999px; padding: 1px 8px; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subchip i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); flex: none; }
+  .subchip.running { color: var(--green); border-color: rgba(63,185,80,.4); }
+  .subchip.running i { background: var(--green); }
+  .subchip.failed { color: var(--red); }
+  .subchip.failed i { background: var(--red); }
+  .subchip.cancelled { color: var(--yellow); }
+  .subchip.cancelled i { background: var(--yellow); }
+
+  .team-block { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .team-name { font-size: 12px; color: var(--muted); margin-bottom: 8px; font-family: var(--mono); }
+  .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .col h4 { margin: 0 0 6px; font-size: 11px; color: var(--dim); font-weight: 600; }
+  .tcard { background: #0f141b; border: 1px solid #232c36; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: 12px; }
+  .tcard .tt { font-weight: 600; }
+  .tcard .ta { color: var(--dim); font-size: 11px; }
+
+  .events { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .events .ev { padding: 7px 10px; border-bottom: 1px solid #1d242d; display: grid; grid-template-columns: 54px 1fr; gap: 8px; font-size: 12px; }
+  .events .ev:last-child { border-bottom: 0; }
+  .ev .t { color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .ev .k { display: flex; gap: 6px; align-items: baseline; min-width: 0; flex-wrap: wrap; }
+  .ev .hook { font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #21262d; color: var(--muted); flex: none; }
+  .ev .hook.tool_call { background: rgba(88,166,255,.14); color: var(--accent); }
+  .ev .hook.tool_result { background: #21262d; color: #7f8b99; }
+  .ev .hook.agent_end { background: rgba(63,185,80,.15); color: var(--green); }
+  .ev .hook.agent_start { background: rgba(63,185,80,.10); color: #7ee787; }
+  .ev .hook.agent_abort, .ev .hook.agent_error { background: rgba(248,81,73,.15); color: var(--red); }
+  .ev .txt { color: #b9c4d0; overflow-wrap: anywhere; }
+  .ev .toolname { color: var(--accent); font-family: var(--mono); font-size: 11.5px; flex: none; }
+  .ev .sess { color: var(--dim); font-size: 10.5px; font-family: var(--mono); }
+
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40; display: none; }
+  .overlay.open { display: block; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 94vw);
+    background: #11161d; border-left: 1px solid var(--border); z-index: 41;
+    transform: translateX(100%); transition: transform .18s ease; display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer .dh { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-start; }
+  .drawer .dh h2 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+  .drawer .dh .x { margin-left: auto; flex: none; }
+  .drawer .dbody { overflow-y: auto; padding: 12px 16px 40px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { border: 1px solid #222b36; border-radius: 8px; padding: 8px 10px; background: #0f141b; }
+  .msg .mh { display: flex; gap: 8px; font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  .msg .role { font-weight: 700; color: var(--muted); }
+  .msg.assistant .role { color: var(--accent); }
+  .msg.user .role { color: #e3b341; }
+  .msg .mtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; color: #c9d3df; max-height: 260px; overflow: auto; }
+  .msg .mtool { font-family: var(--mono); font-size: 11.5px; color: #c9d3df; margin-top: 5px; background: #0a0f15; border: 1px solid #1d2530; border-radius: 5px; padding: 4px 7px; overflow-wrap: anywhere; }
+  .dsec { border: 1px solid #222b36; border-radius: 8px; padding: 8px 10px; background: #0f141b; }
+  .dsec h3 { margin: 0 0 6px; font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+  .subgrid { display: flex; flex-direction: column; gap: 6px; }
+  .subrow { border: 1px solid #222b36; border-radius: 8px; padding: 8px 10px; background: #0f141b; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .subrow:hover { border-color: #3d4a5c; background: var(--panel2); }
+  .subrow .sh { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .subrow .st { font-weight: 600; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+  .subrow .sr { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .msg .mtool .k { color: var(--dim); margin-right: 6px; }
+  .msg .mtool .n { color: var(--accent); }
+  .errbox { color: var(--red); font-size: 12px; }
+  .empty { color: var(--dim); font-size: 12px; padding: 14px 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI 進度看板 <span class="sub">提示詞 · 進度 · 結果 · 唯讀</span></h1>
+  <div class="badges" id="badges"></div>
+  <div class="spacer"></div>
+  <span class="updated" id="updated">—</span>
+  <button class="btn" id="btnRefresh">重新整理</button>
+  <button class="btn on" id="btnAuto">自動更新 2s</button>
+</header>
+
+<div class="filters" id="filters">
+  <span class="vtog">
+    <button class="btn on" data-v="tasks">任務</button>
+    <button class="btn" data-v="sessions">Sessions</button>
+  </span>
+  <span class="vsep"></span>
+  <button class="btn on" data-f="active">活躍（24h）</button>
+  <button class="btn" data-f="running">進行中</button>
+  <button class="btn" data-f="cline">Cline</button>
+  <button class="btn" data-f="opencode">opencode</button>
+  <button class="btn" data-f="all">全部</button>
+  <span class="updated" id="shown"></span>
+</div>
+
+<main>
+  <section>
+    <div id="teamsWrap"></div>
+    <div class="section-title"><span id="listTitle">任務</span> <span class="line"></span><span id="sessCount" class="updated"></span></div>
+    <div class="grid" id="sessions"></div>
+    <div class="empty" id="sessEmpty" style="display:none">沒有符合條件的任務</div>
+  </section>
+</main>
+
+<div class="overlay" id="overlay"></div>
+<div class="drawer" id="drawer">
+  <div class="dh">
+    <div>
+      <div id="dSub" class="updated"></div>
+      <h2 id="dTitle">…</h2>
+    </div>
+    <button class="btn" id="dToggleTools" title="預設隱藏工具與指令紀錄">顯示工具細節</button>
+    <button class="btn x" id="dClose">關閉 ✕</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</div>
+
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let state = null;
+let filter = 'active';
+let view = 'tasks';
+let auto = true;
+let drawerKey = null;
+let showTools = false;
+let lastDetail = null;
+const sessionIndex = {};   // source|id -> session
+const taskIndex = {};      // task|source|id -> task
+
+const STATUS_TEXT = { running: '執行中', done: '完成', idle: '待命', failed: '失敗', cancelled: '已取消' };
+
+function ago(ms) {
+  if (!ms) return '—';
+  const d = Date.now() - ms;
+  if (d < 0) return '剛剛';
+  if (d < 5000) return '剛剛';
+  if (d < 60000) return Math.floor(d / 1000) + ' 秒前';
+  if (d < 3600000) return Math.floor(d / 60000) + ' 分前';
+  if (d < 86400000) return Math.floor(d / 3600000) + ' 小時前';
+  return Math.floor(d / 86400000) + ' 天前';
+}
+
+function dur(ms) {
+  if (ms == null || ms < 0) return '—';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + 'm' + (s % 60 ? ' ' + (s % 60) + 's' : '');
+  const h = Math.floor(m / 60);
+  return h + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : '');
+}
+
+function fmtCost(c) {
+  if (c == null) return '';
+  return '$' + (c < 0.01 ? c.toFixed(4) : c.toFixed(2));
+}
+
+function fmtTok(n) {
+  if (n == null) return '';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(n);
+}
+
+function hhmmss(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const p = (x) => String(x).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+function shortText(s, n) {
+  s = String(s == null ? '' : s);
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+function visibleSessions() {
+  if (!state) return [];
+  const now = Date.now();
+  const ss = state.sessions || [];
+  if (filter === 'all') return ss;
+  if (filter === 'running') return ss.filter((s) => s.status === 'running');
+  if (filter === 'cline' || filter === 'opencode') return ss.filter((s) => s.source === filter);
+  return ss.filter((s) => s.status === 'running' || (s.last_activity && now - s.last_activity < 86400000));
+}
+
+function visibleTasks() {
+  if (!state) return [];
+  const now = Date.now();
+  const ts = state.tasks || [];
+  if (filter === 'all') return ts;
+  if (filter === 'running') return ts.filter((t) => t.status === 'running');
+  if (filter === 'cline' || filter === 'opencode') return ts.filter((t) => t.source === filter);
+  return ts.filter((t) => t.status === 'running' || (t.last_activity && now - t.last_activity < 86400000));
+}
+
+function sessionCard(s) {
+  const st = s.status || 'unknown';
+  const stText = STATUS_TEXT[st] || st;
+  const elapsed = s.started_at ? dur((s.ended_at || Date.now()) - s.started_at) : '—';
+  const key = s.source + '|' + s.id;
+  const bits = [];
+  bits.push('<div class="top">');
+  bits.push('<span class="srcline ' + esc(s.source) + '">' + (s.source === 'cline' ? 'CLINE' : 'OPENCODE') + '</span>');
+  bits.push('<span class="status ' + esc(st) + '"><span class="dot"></span>' + esc(stText) + '</span>');
+  if (s.is_subagent) bits.push('<span class="pill" style="padding:0 6px;font-size:10.5px">sub</span>');
+  bits.push('<span class="age">' + esc(ago(s.last_activity)) + '</span>');
+  bits.push('</div>');
+
+  bits.push('<div class="prompt">' + esc(s.prompt || s.title || '(無標題)') + '</div>');
+
+  const metas = [];
+  if (s.model) metas.push(esc(s.model));
+  if (s.cwd) metas.push(esc(s.cwd.replace(/^\/home\/ggd\/?/, '~/') || '~'));
+  metas.push('耗時 ' + esc(elapsed));
+  bits.push('<div class="meta"><span>' + metas.join('</span><span>') + '</span></div>');
+
+  if (st === 'running') {
+    bits.push('<div class="rlabel">進度</div>');
+    bits.push('<div class="progress">' + esc(s.progress_text || '還在進行中…') + '</div>');
+  } else {
+    const outline = (s.outline || []).filter(Boolean);
+    if (outline.length) {
+      bits.push('<ul class="outline">' + outline.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>');
+    } else {
+      bits.push('<div class="outline empty">還沒有結果…</div>');
+    }
+  }
+
+  return '<div class="card' + (st === 'running' ? ' running' : '') + '" data-key="' + esc(key) + '">' + bits.join('') + '</div>';
+}
+
+function taskCard(t) {
+  const st = t.status || 'unknown';
+  const stText = STATUS_TEXT[st] || st;
+  const key = 'task|' + (t.source || 'cline') + '|' + t.id;
+  taskIndex[key] = t;
+  const bits = [];
+  bits.push('<div class="top">');
+  bits.push('<span class="srcline ' + esc(t.source) + '">' + (t.source === 'cline' ? 'CLINE' : 'OPENCODE') + '</span>');
+  bits.push('<span class="status ' + esc(st) + '"><span class="dot"></span>' + esc(stText) + '</span>');
+  bits.push('<span class="age">' + esc(ago(t.last_activity)) + '</span>');
+  bits.push('</div>');
+
+  bits.push('<div class="prompt">' + esc(t.prompt || t.title || '(無任務名稱)') + '</div>');
+
+  const metas = [];
+  if (t.model) metas.push(esc(t.model));
+  if (t.cwd) metas.push(esc(t.cwd.replace(/^\/home\/ggd\/?/, '~/') || '~'));
+  metas.push('耗時 ' + esc(t.elapsed_ms != null ? dur(t.elapsed_ms) : '—'));
+  if ((t.session_count || 1) > 1) metas.push('子工作 ' + (t.session_count - 1));
+  bits.push('<div class="meta"><span>' + metas.join('</span><span>') + '</span></div>');
+
+  if (st === 'running') {
+    bits.push('<div class="rlabel">進度</div>');
+    bits.push('<div class="progress">' + esc(t.progress || '還在進行中…') + '</div>');
+  } else {
+    const r = t.result || {};
+    const bullets = (r.bullets || []).filter(Boolean);
+    if (bullets.length) {
+      bits.push('<div class="rlabel">結果</div>');
+      bits.push('<ul class="outline">' + bullets.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>');
+    } else if (r.summary) {
+      bits.push('<div class="rlabel">結果</div>');
+      bits.push('<div class="summary">' + esc(r.summary) + '</div>');
+    } else {
+      bits.push('<div class="outline empty">還沒有結果…</div>');
+    }
+  }
+
+  const subs = t.subtasks || [];
+  if (subs.length) {
+    bits.push('<div class="subs">' + subs.map((k) =>
+      '<span class="subchip ' + esc(k.status || '') + '"><i></i>' + esc(shortText(k.title, 26)) + '</span>').join('') + '</div>');
+  }
+
+  return '<div class="card' + (st === 'running' ? ' running' : '') + '" data-key="' + esc(key) + '">' + bits.join('') + '</div>';
+}
+
+function setListHead(title, list, total) {
+  $('#listTitle').textContent = title;
+  $('#shown').textContent = list.length + ' / ' + total + ' 筆';
+  const empty = $('#sessEmpty');
+  if (!list.length) {
+    $('#sessions').innerHTML = '';
+    empty.style.display = 'block';
+    return false;
+  }
+  empty.style.display = 'none';
+  return true;
+}
+
+function renderTasks() {
+  const list = visibleTasks();
+  $('#sessEmpty').textContent = '沒有符合條件的任務';
+  if (!setListHead('任務', list, (state.tasks || []).length)) return;
+  $('#sessions').innerHTML = list.map(taskCard).join('');
+}
+
+function renderSessions() {
+  const list = visibleSessions();
+  $('#sessEmpty').textContent = '沒有符合條件的 session';
+  if (!setListHead('Sessions', list, (state.sessions || []).length)) return;
+  $('#sessions').innerHTML = list.map(sessionCard).join('');
+}
+
+function renderList() {
+  if (view === 'sessions') renderSessions();
+  else renderTasks();
+}
+
+const TCOLS = [['pending', '待辦'], ['in_progress', '進行中'], ['blocked', '卡住'], ['completed', '完成']];
+
+function renderTeams() {
+  const teams = (state && state.teams) || [];
+  const wrap = $('#teamsWrap');
+  if (!teams.length) { wrap.innerHTML = ''; return; }
+  let html = '<div class="section-title">團隊子任務 <span class="line"></span></div>';
+  for (const t of teams) {
+    html += '<div class="team-block"><div class="team-name">' + esc(t.team_name) + '</div><div class="cols">';
+    for (const pair of TCOLS) {
+      const st = pair[0], label = pair[1];
+      const arr = (t.tasks || []).filter((x) => x.status === st);
+      html += '<div class="col"><h4>' + esc(label) + ' (' + arr.length + ')</h4>';
+      for (const k of arr) {
+        html += '<div class="tcard"><div class="tt">' + esc(k.title) + '</div>' +
+          (k.assignee ? '<div class="ta">' + esc(k.assignee) + '</div>' : '') +
+          (k.summary ? '<div class="ta">' + esc(k.summary) + '</div>' : '') + '</div>';
+      }
+      html += '</div>';
+    }
+    html += '</div></div>';
+  }
+  wrap.innerHTML = html;
+}
+
+function renderBadges() {
+  const c = state.counts || {};
+  $('#badges').innerHTML =
+    '<span class="pill" style="border-color:rgba(63,185,80,.5)"><span class="dot" style="background:var(--green)"></span>執行中 <span class="num">' + (c.tasks_running || 0) + '</span></span>' +
+    '<span class="pill">任務 <span class="num">' + (c.tasks || 0) + '</span></span>' +
+    '<span class="pill">Sessions <span class="num">' + (c.total || 0) + '</span></span>' +
+    '<span class="pill">Cline <span class="num">' + (c.cline || 0) + '</span></span>' +
+    '<span class="pill">opencode <span class="num">' + (c.opencode || 0) + '</span></span>';
+}
+
+function buildIndexes() {
+  for (const k in sessionIndex) delete sessionIndex[k];
+  for (const s of (state.sessions || [])) {
+    if (s.id) sessionIndex[s.source + '|' + s.id] = s;
+  }
+}
+
+function render() {
+  buildIndexes();
+  renderBadges();
+  renderTeams();
+  renderList();
+}
+
+let inflight = false;
+async function fetchState() {
+  if (inflight) return;
+  inflight = true;
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    state = await r.json();
+    render();
+    $('#updated').textContent = '更新 ' + hhmmss(state.generated_at);
+  } catch (e) {
+    $('#updated').textContent = '連線失敗：' + e.message;
+  } finally {
+    inflight = false;
+  }
+}
+
+function timelineHtml(d) {
+  let items = (d.timeline || []).slice().reverse(); // newest first
+  items = items.filter((m) => {
+    const hasText = !!(m.text && String(m.text).trim());
+    const hasTools = (m.tools || []).length > 0;
+    return showTools ? (hasText || hasTools) : hasText;
+  });
+  if (!items.length) return '<div class="empty">沒有可顯示的對話</div>';
+  return items.map((m) => {
+    const role = m.role || '?';
+    const rlabel = role === 'assistant' ? 'AI' : role === 'user' ? '你' : role;
+    let h = '<div class="msg ' + esc(role) + '"><div class="mh"><span class="role">' + esc(rlabel) + '</span><span>' + esc(hhmmss(m.ts)) + '</span></div>';
+    if (m.text) h += '<div class="mtext">' + esc(m.text) + '</div>';
+    if (showTools) {
+      for (const t of (m.tools || [])) {
+        const k = t.kind === 'result' ? '◀ 結果' : '▶ 呼叫';
+        h += '<div class="mtool"><span class="k">' + k + '</span><span class="n">' + esc(t.name || '') + '</span> ' + esc(t.detail || '') + '</div>';
+      }
+    }
+    return h + '</div>';
+  }).join('');
+}
+
+function promptSection(text) {
+  if (!text) return '';
+  return '<div class="dsec"><h3>提示詞</h3><div class="mtext">' + esc(text) + '</div></div>';
+}
+
+function renderTimeline(d, s) {
+  if (d.error) {
+    $('#dBody').innerHTML = '<div class="errbox">' + esc(d.error) + '</div>';
+    return;
+  }
+  let html = promptSection(s && (s.prompt || s.title));
+  if (s && s.status === 'running') {
+    html += '<div class="dsec"><h3>目前進度</h3><div class="progress">' +
+      esc(s.progress_text || '還在進行中…') + '</div></div>';
+  } else {
+    const outline = ((s && s.outline) || []).filter(Boolean);
+    if (outline.length) {
+      html += '<div class="dsec"><h3>結果</h3><ul class="outline">' +
+        outline.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+    }
+  }
+  html += timelineHtml(d);
+  $('#dBody').innerHTML = html;
+}
+
+function renderTaskBody(d, t) {
+  let html = promptSection(t.prompt || t.title);
+  if (t.status === 'running') {
+    html += '<div class="dsec"><h3>目前進度</h3><div class="progress">' +
+      esc(t.progress || '還在進行中…') + '</div></div>';
+  } else {
+    const r = t.result || {};
+    const bullets = (r.bullets || []).filter(Boolean);
+    if (bullets.length) {
+      html += '<div class="dsec"><h3>結果</h3><ul class="outline">' +
+        bullets.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+    } else if (r.summary) {
+      html += '<div class="dsec"><h3>結果</h3><div class="summary">' + esc(r.summary) + '</div></div>';
+    }
+  }
+  const subs = t.subtasks || [];
+  if (subs.length) {
+    html += '<div class="dsec"><h3>子工作（' + subs.length + '）</h3><div class="subgrid">' +
+      subs.map((k) => {
+        const st = k.status || 'unknown';
+        const res = (k.result || []).filter(Boolean)[0] || '';
+        return '<div class="subrow" data-src="' + esc(k.source) + '" data-sid="' + esc(k.id) + '">' +
+          '<div class="sh"><span class="status ' + esc(st) + '"><span class="dot"></span>' + esc(STATUS_TEXT[st] || st) + '</span>' +
+          '<span class="st">' + esc(k.title || '(無標題)') + '</span></div>' +
+          (res ? '<div class="sr">' + esc(res) + '</div>' : '') + '</div>';
+      }).join('') + '</div></div>';
+  }
+  html += d.error ? '<div class="errbox">' + esc(d.error) + '</div>' : timelineHtml(d);
+  $('#dBody').innerHTML = html;
+}
+
+function openDrawer(key, sOverride) {
+  const s = sOverride || sessionIndex[key];
+  if (!s) return;
+  drawerKey = key;
+  lastDetail = null;
+  $('#dTitle').textContent = s.title || '(無標題)';
+  $('#dSub').textContent = (s.source === 'cline' ? 'Cline' : 'opencode') + (s.model ? ' · ' + s.model : '');
+  $('#dBody').innerHTML = '<div class="empty">載入中…</div>';
+  $('#overlay').classList.add('open');
+  $('#drawer').classList.add('open');
+  fetch('/api/session?source=' + encodeURIComponent(s.source) + '&id=' + encodeURIComponent(s.id))
+    .then((r) => r.json())
+    .then((d) => {
+      if (drawerKey !== key) return;
+      lastDetail = { kind: 'session', d: d, s: s };
+      renderTimeline(d, s);
+    })
+    .catch((e) => { $('#dBody').innerHTML = '<div class="errbox">讀取失敗：' + esc(e) + '</div>'; });
+}
+
+function openTaskDrawer(key) {
+  const t = taskIndex[key];
+  if (!t) return;
+  drawerKey = key;
+  lastDetail = null;
+  $('#dTitle').textContent = t.title || '(無任務名稱)';
+  $('#dSub').textContent = (t.source === 'cline' ? 'Cline' : 'opencode') + (t.model ? ' · ' + t.model : '') +
+    ((t.session_count || 1) > 1 ? ' · 子工作 ' + (t.session_count - 1) : '');
+  $('#dBody').innerHTML = '<div class="empty">載入中…</div>';
+  $('#overlay').classList.add('open');
+  $('#drawer').classList.add('open');
+  fetch('/api/session?source=' + encodeURIComponent(t.source) + '&id=' + encodeURIComponent(t.id))
+    .then((r) => r.json())
+    .then((d) => {
+      if (drawerKey !== key) return;
+      lastDetail = { kind: 'task', d: d, t: t };
+      renderTaskBody(d, t);
+    })
+    .catch((e) => { $('#dBody').innerHTML = '<div class="errbox">讀取失敗：' + esc(e) + '</div>'; });
+}
+
+function closeDrawer() {
+  drawerKey = null;
+  lastDetail = null;
+  $('#overlay').classList.remove('open');
+  $('#drawer').classList.remove('open');
+}
+
+function rerenderDetail() {
+  if (!lastDetail) return;
+  if (lastDetail.kind === 'task') renderTaskBody(lastDetail.d, lastDetail.t);
+  else renderTimeline(lastDetail.d, lastDetail.s);
+}
+
+$('#filters').addEventListener('click', (ev) => {
+  const vb = ev.target.closest('button[data-v]');
+  if (vb) {
+    view = vb.getAttribute('data-v');
+    document.querySelectorAll('#filters button[data-v]').forEach((x) => x.classList.toggle('on', x === vb));
+    if (state) renderList();
+    return;
+  }
+  const b = ev.target.closest('button[data-f]');
+  if (!b) return;
+  filter = b.getAttribute('data-f');
+  document.querySelectorAll('#filters button[data-f]').forEach((x) => x.classList.toggle('on', x === b));
+  if (state) renderList();
+});
+
+$('#sessions').addEventListener('click', (ev) => {
+  const c = ev.target.closest('.card');
+  if (!c || !c.dataset.key) return;
+  const key = c.dataset.key;
+  if (key.indexOf('task|') === 0) openTaskDrawer(key);
+  else openDrawer(key);
+});
+
+$('#dBody').addEventListener('click', (ev) => {
+  const row = ev.target.closest('.subrow');
+  if (!row) return;
+  const src = row.getAttribute('data-src');
+  const sid = row.getAttribute('data-sid');
+  if (!src || !sid) return;
+  const key = src + '|' + sid;
+  const stEl = row.querySelector('.st');
+  const s = sessionIndex[key] || { source: src, id: sid, title: stEl ? stEl.textContent : sid };
+  openDrawer(key, s);
+});
+
+$('#overlay').addEventListener('click', closeDrawer);
+$('#dClose').addEventListener('click', closeDrawer);
+$('#dToggleTools').addEventListener('click', () => {
+  showTools = !showTools;
+  $('#dToggleTools').classList.toggle('on', showTools);
+  $('#dToggleTools').textContent = showTools ? '隱藏工具細節' : '顯示工具細節';
+  rerenderDetail();
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeDrawer(); });
+
+$('#btnRefresh').addEventListener('click', fetchState);
+$('#btnAuto').addEventListener('click', () => {
+  auto = !auto;
+  $('#btnAuto').classList.toggle('on', auto);
+});
+
+setInterval(() => { if (auto) fetchState(); }, 2000);
+fetchState();
+</script>
+</body>
+</html>
